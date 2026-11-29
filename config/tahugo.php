@@ -19,4 +19,10 @@ return [
         'outlet_staff' => (int) env('IDLE_TIMEOUT_OUTLET', 600),
     ],
 
+    /*
+     * `php artisan migrate:fresh --seed` also runs the 14-day DemoSeeder (non-production only),
+     * so the dashboard & reports have data to show. Set SEED_DEMO_DATA=false to skip it.
+     */
+    'seed_demo' => (bool) env('SEED_DEMO_DATA', true),
+
 ];

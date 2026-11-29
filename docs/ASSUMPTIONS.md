@@ -158,7 +158,7 @@ Catatan keputusan untuk hal yang tidak diatur PRD (lihat aturan di `CLAUDE.md`).
 | F6-10 | Laporan Harian Outlet = satu laporan per **shift** (bisa dibuka saat shift masih buka sebagai laporan sementara), siap cetak lewat CSS print. Pemilik melihat semua; penjaga melihat shift outletnya (termasuk shift rekan satu outlet); admin gudang tidak. | REP-2, SHF-4, BR-7. |
 | F6-11 | Laporan persediaan dipakai bersama pemilik (tab Laporan) & admin gudang (menu Laporan Persediaan). Kolom "Total qty" di mutasi per tipe menjumlahkan semua bahan dengan satuan berbeda, jadi hanya indikasi; rincian per bahan lewat kartu stok. | REP-5. |
 | F6-12 | Grafik memakai Chart.js 4 (`resources/js/charts.js`), warna dari token CSS; grafik `aria-hidden` dan selalu disertai angka/tabel di sebelahnya. | REP-8, aksesibilitas. |
-| F6-13 | `DemoSeeder` (tidak dipanggil `DatabaseSeeder`, ditolak di production, tidak jalan dua kali): 14 hari + hari ini (shift masih buka) untuk tiap outlet aktif, semuanya lewat service dengan jam disimulasikan (`Date::setTestNow`). Bila koordinat/jam/target outlet kosong, diisi **placeholder** (FJI target Rp15.000.000, BKK tanpa target agar kedua keadaan terlihat). Foto absen/nota = PNG 1×1. | §12; `[TBD]` §15-2/15-9. |
+| F6-13 | `DemoSeeder` (sejak revisi demo **dipanggil `DatabaseSeeder` bila `SEED_DEMO_DATA=true`**, default true di `.env.example`, false di `phpunit.xml`; tetap bisa dijalankan terpisah; ditolak di production, tidak jalan dua kali): 14 hari + hari ini (shift masih buka) untuk tiap outlet aktif, semuanya lewat service dengan jam disimulasikan (`Date::setTestNow`). Bila koordinat/jam/target outlet kosong, diisi **placeholder** (FJI target Rp15.000.000, BKK tanpa target agar kedua keadaan terlihat). Foto absen/nota = PNG 1×1. | §12; `[TBD]` §15-2/15-9. |
 
 ## F7a — Audit log, ekspor, bantuan, hardening
 
@@ -190,3 +190,12 @@ Hal yang sengaja belum dibuat atau masih `[TBD]`, untuk fase berikut / setelah U
 5. **Audit perubahan bahan baku & kategori pengeluaran** belum dicatat (F7a-3).
 6. Data asli `[TBD]` PRD §15: produk, harga, resep, koordinat & jam outlet, QRIS, retensi foto, target omzet.
 7. Outlet yang buka melewati tengah malam (F1-12, F3-3).
+
+## Revisi data demo
+
+| # | Asumsi | Alasan |
+|---|---|---|
+| D-1 | `php artisan migrate:fresh --seed` langsung menghasilkan data demo (14 hari + hari ini) agar aplikasi bisa didemokan tanpa langkah tambahan. Data bersifat relatif terhadap waktu seed, jadi seed ulang sebelum presentasi. | Permintaan tim; PRD §12 tetap terpenuhi karena `DemoSeeder` masih kelas terpisah. |
+| D-2 | Hari ini: penjaga outlet **belum absen dan belum buka shift**; stok outlet sudah diisi ulang. Urutan demo: Absen masuk (selfie + GPS) → Buka shift → Kasir → … Kartu "hari ini" di dashboard pemilik bernilai 0 sampai ada transaksi. Absen hanya diterima di dalam radius titik outlet, padahal koordinat demo adalah placeholder. Sebelum presentasi, pemilik mengisi koordinat outlet dengan lokasi tempat demo (bila perlu radius diperbesar, maks. 5.000 m) di *Pengaturan › Outlet & gudang*. Kamera & GPS butuh HTTPS/localhost. | Permintaan tim: fitur absen foto ikut diperagakan. Data tidak boleh di masa depan. |
+| D-3 | Antrean demo dibiarkan terbuka: 2 permintaan menunggu persetujuan pemilik, 1 permintaan disetujui menunggu dikirim gudang, 1 kiriman menunggu dikonfirmasi outlet, serta pengeluaran 2 hari terakhir masih menunggu verifikasi. | Setiap peran punya sesuatu untuk ditunjukkan. |
+| D-4 | Foto absen, nota, dan kondisi outlet di data demo adalah gambar placeholder buatan GD (wajah berinisial, nota, gerobak), bukan foto asli. | Tidak boleh mengarang data asli; 1×1 piksel sebelumnya tampil sebagai kotak merah. |

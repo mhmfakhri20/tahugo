@@ -30,8 +30,7 @@ composer install
 npm install
 php artisan key:generate
 
-php artisan migrate --seed                  # master data + akun dev + stok placeholder
-php artisan db:seed --class=DemoSeeder      # opsional: 14 hari data demo untuk dashboard & laporan
+php artisan migrate --seed                  # master data + akun dev + stok + data demo 14 hari (±25 detik)
 
 composer run dev                            # server + Vite (http://localhost:8000)
 ```
@@ -49,7 +48,7 @@ Bila port 8000 bentrok: `php artisan serve --port=8080` dan `npm run dev` di ter
 | Penjaga outlet Batas Kota | `outlet_bkk` | `password` |
 | Admin gudang | `gudang` | `password` |
 
-Akun ini **tidak** dibuat saat `APP_ENV=production`. Sebelum mencoba absensi, isi titik lokasi & jam buka outlet di *Pengaturan › Outlet & gudang* (DemoSeeder mengisinya dengan placeholder).
+Akun ini **tidak** dibuat saat `APP_ENV=production`. Di data demo, penjaga outlet belum absen dan belum buka shift hari ini, jadi demo dimulai dari **Absen masuk** (selfie + GPS) lalu **Buka shift**. Koordinat outlet dari DemoSeeder hanya placeholder. Sebelum mencoba absensi, isi koordinat outlet dengan lokasi tempat demo (bila perlu perbesar radius) di *Pengaturan › Outlet & gudang*.
 
 ## Perintah penting
 
@@ -57,8 +56,8 @@ Akun ini **tidak** dibuat saat `APP_ENV=production`. Sebelum mencoba absensi, is
 |---|---|
 | `php artisan test` | Menjalankan seluruh test (Pest) |
 | `vendor/bin/pint` | Merapikan format kode |
-| `php artisan migrate:fresh --seed` | Reset database + seed ulang |
-| `php artisan db:seed --class=DemoSeeder` | Data demo 14 hari (tidak jalan di production / bila sudah ada penjualan) |
+| `php artisan migrate:fresh --seed` | Reset database + seed ulang, **termasuk data demo 14 hari s.d. hari ini**. Jalankan ulang sebelum presentasi agar data “hari ini” & grafik 7 hari terisi. Set `SEED_DEMO_DATA=false` di `.env` untuk melewati data demo |
+| `php artisan db:seed --class=DemoSeeder` | Data demo saja (tidak jalan di production / bila sudah ada penjualan) |
 | `php artisan stock:verify` | Cek saldo stok = total ledger (BR-3) |
 | `php artisan attendance:prune` | Hapus foto absen > 90 hari (terjadwal harian) |
 | `php artisan cash:backfill-purchases` | Catat pembelian lama sebagai pengeluaran usaha (CASH-7) |

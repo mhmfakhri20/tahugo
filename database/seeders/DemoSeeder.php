@@ -80,6 +80,8 @@ class DemoSeeder extends Seeder
         }
 
         if (! User::query()->where('username', 'owner')->exists()) {
+            // Base data only: DatabaseSeeder must not start a second (nested) demo run.
+            config(['tahugo.seed_demo' => false]);
             $this->call(DatabaseSeeder::class);
         }
 
@@ -96,6 +98,7 @@ class DemoSeeder extends Seeder
             $this->prepare();
             $this->simulate($realNow);
             $this->verifyExpenses($realNow);
+            $this->openQueues($realNow);
         } finally {
             Date::setTestNow();
         }
@@ -148,19 +151,24 @@ class DemoSeeder extends Seeder
 
         for ($daysAgo = self::DAYS; $daysAgo >= 0; $daysAgo--) {
             $day = $realNow->startOfDay()->subDays($daysAgo);
-            $isToday = $daysAgo === 0;
-
-            if ($isToday && $realNow->hour < 9) {
-                break;
-            }
-
             foreach ($outlets as $row) {
-                $this->simulateDay($row['outlet'], $row['staff'], $day, $isToday ? $realNow : null);
+                $daysAgo === 0
+                    ? $this->prepareToday($row['outlet'], $row['staff'], $realNow)
+                    : $this->simulateDay($row['outlet'], $row['staff'], $day);
             }
         }
     }
 
-    private function simulateDay(Location $outlet, User $staff, CarbonImmutable $day, ?CarbonImmutable $until): void
+    /**
+     * Today the staff has not clocked in nor opened a shift yet: the outlet demo starts at
+     * "Absen masuk" (selfie + GPS) → "Buka shift". Only the stock is topped up beforehand.
+     */
+    private function prepareToday(Location $outlet, User $staff, CarbonImmutable $realNow): void
+    {
+        $this->restockIfLow($outlet, $staff, max($realNow->startOfDay(), $realNow->subHour()), force: true);
+    }
+
+    private function simulateDay(Location $outlet, User $staff, CarbonImmutable $day): void
     {
         $attendance = app(AttendanceService::class);
         $shifts = app(ShiftService::class);
@@ -168,7 +176,7 @@ class DemoSeeder extends Seeder
 
         $clockIn = $day->setTime(7, 45)->addMinutes(mt_rand(0, 25));
         $this->at($clockIn);
-        $attendance->clockIn($staff, $this->photo(), (float) $outlet->latitude, (float) $outlet->longitude, mt_rand(5, 25));
+        $attendance->clockIn($staff, $this->photo('selfie', $staff->initials()), (float) $outlet->latitude, (float) $outlet->longitude, mt_rand(5, 25));
 
         $this->restockIfLow($outlet, $staff, $clockIn->addMinutes(2));
 
@@ -183,10 +191,6 @@ class DemoSeeder extends Seeder
             ->values();
 
         foreach ($times as $time) {
-            if ($until && $time->gt($until)) {
-                break;
-            }
-
             $this->at($time);
             $sale = $this->sell($outlet, $staff, $time);
 
@@ -201,11 +205,6 @@ class DemoSeeder extends Seeder
 
         foreach (range(1, mt_rand(0, 3)) as $i) {
             $time = $day->setTime(10, 0)->addMinutes(mt_rand(0, 9 * 60));
-
-            if ($until && $time->gt($until)) {
-                continue;
-            }
-
             $name = array_rand(self::EXPENSES);
             $this->at($time);
             $cash->recordExpense($staff, [
@@ -213,15 +212,15 @@ class DemoSeeder extends Seeder
                 'amount' => mt_rand(1, 12) * 5_000,
                 'description' => self::EXPENSES[$name][array_rand(self::EXPENSES[$name])],
                 'fund_source' => mt_rand(1, 100) <= 80 ? 'outlet_cash' : 'personal',
-            ], $this->photo());
+            ], $this->photo('receipt', 'NOTA'));
         }
 
-        if (mt_rand(1, 7) === 1 && ! $until) {
+        if (mt_rand(1, 7) === 1) {
             $this->at($day->setTime(13, 15));
             $cash->recordIncome($staff, 50_000, 'Tambahan uang kembalian dari pemilik (demo)');
         }
 
-        if (mt_rand(1, 5) === 1 && ! $until) {
+        if (mt_rand(1, 5) === 1) {
             $tahu = $this->items->get('Tahu mentah');
             $this->at($day->setTime(20, 40));
 
@@ -230,19 +229,15 @@ class DemoSeeder extends Seeder
             }
         }
 
-        if ($until) {
-            return; // today: shift stays open
-        }
-
         // Close: counted cash = expected ± small difference.
         $close = $day->setTime(21, 0)->addMinutes(mt_rand(0, 25));
         $this->at($close);
         $expected = $shifts->expectedCash($shift->fresh());
         $difference = [0, 0, 0, 0, -2_000, -5_000, 1_000, -10_000][mt_rand(0, 7)];
-        $shifts->close($shift->fresh(), $staff, max(0, $expected + $difference), $this->photo());
+        $shifts->close($shift->fresh(), $staff, max(0, $expected + $difference), $this->photo('outlet', $outlet->code));
 
         $this->at($close->addMinutes(4));
-        $attendance->clockOut($staff, $this->photo(), (float) $outlet->latitude, (float) $outlet->longitude, mt_rand(5, 25));
+        $attendance->clockOut($staff, $this->photo('selfie', $staff->initials()), (float) $outlet->latitude, (float) $outlet->longitude, mt_rand(5, 25));
     }
 
     private function sell(Location $outlet, User $staff, CarbonImmutable $time, bool $retry = true): ?Sale
@@ -422,13 +417,119 @@ class DemoSeeder extends Seeder
     }
 
     /**
-     * A tiny valid PNG (no GD needed) standing in for camera photos.
+     * Leave work in the queues so every role sees something to do in the demo:
+     * a pending request per outlet (owner › Verifikasi), one approved request to ship
+     * (warehouse › Pengiriman) and one shipment waiting to be received (outlet › Stok).
      */
-    private function photo(): UploadedFile
+    private function openQueues(CarbonImmutable $realNow): void
     {
-        return UploadedFile::fake()->createWithContent(
-            'demo.png',
-            base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='),
-        );
+        $requests = app(StockRequestService::class);
+        $outlets = Location::query()->outlets()->active()->orderBy('id')->get();
+        $time = $realNow->subMinutes(30);
+        $tahu = $this->items->get('Tahu mentah');
+        $saus = $this->items->get('Saus');
+
+        if ($tahu === null || $saus === null) {
+            return;
+        }
+
+        foreach ($outlets as $index => $outlet) {
+            $staff = User::query()->active()->where('location_id', $outlet->id)->orderBy('id')->first();
+
+            if ($staff === null) {
+                continue;
+            }
+
+            $this->at($time->addMinutes($index));
+            $requests->create($outlet, [$tahu->id => 200, $saus->id => 30], 'Persiapan akhir pekan (demo)', $staff);
+        }
+
+        if ($first = $outlets->first()) {
+            $this->at($time->addMinutes(5));
+            $requests->create($first, [$tahu->id => 150], 'Dipesan langsung oleh pemilik (demo)', $this->owner, preApproved: true);
+        }
+
+        if ($last = $outlets->count() > 1 ? $outlets->last() : null) {
+            $this->at($time->addMinutes(6));
+            $request = $requests->create($last, [$saus->id => 20], 'Kiriman saus (demo)', $this->owner, preApproved: true);
+            $this->purchaseIfNeeded([$saus->id => 20], $time->addMinutes(7));
+            $this->at($time->addMinutes(8));
+            $requests->ship($request->fresh('items'), [], null, $this->admin);
+        }
+    }
+
+    /** @var array<string, string> generated placeholder images, keyed by kind|label */
+    private array $photos = [];
+
+    /**
+     * Placeholder "camera" photo for the demo (PNG made with GD): a face with initials for
+     * attendance selfies, a receipt for expenses, a cart for the closing photo.
+     */
+    private function photo(string $kind, string $label): UploadedFile
+    {
+        $key = $kind.'|'.$label;
+
+        $this->photos[$key] ??= $this->drawPhoto($kind, $label);
+
+        return UploadedFile::fake()->createWithContent($kind.'.png', $this->photos[$key]);
+    }
+
+    private function drawPhoto(string $kind, string $label): string
+    {
+        [$width, $height] = $kind === 'receipt' ? [240, 320] : [320, 320];
+        $image = imagecreatetruecolor($width, $height);
+        $color = fn (string $hex) => imagecolorallocate($image, ...sscanf($hex, '#%02x%02x%02x'));
+
+        $canvas = $color('#FFF9E9');
+        $soft = $color('#FFE9A6');
+        $primary = $color('#F4C542');
+        $brown = $color('#8B633E');
+        $text = $color('#38332B');
+        $muted = $color('#8B8173');
+        $white = $color('#FFFFFF');
+
+        imagefill($image, 0, 0, $canvas);
+
+        $centered = function (int $font, int $y, string $string, int $ink) use ($image, $width): void {
+            imagestring($image, $font, (int) (($width - imagefontwidth($font) * strlen($string)) / 2), $y, $string, $ink);
+        };
+
+        if ($kind === 'selfie') {
+            imagefilledrectangle($image, 0, 0, $width, $height, $soft);
+            imagefilledellipse($image, 160, 300, 260, 180, $brown);          // shoulders
+            imagefilledellipse($image, 160, 140, 150, 170, $primary);        // face
+            imagefilledellipse($image, 132, 125, 14, 14, $text);             // eyes
+            imagefilledellipse($image, 188, 125, 14, 14, $text);
+            imagearc($image, 160, 160, 60, 40, 20, 160, $text);              // smile
+            $centered(5, 20, 'SELFIE DEMO', $brown);
+            $centered(5, 290, $label, $white);
+        } elseif ($kind === 'receipt') {
+            imagefilledrectangle($image, 20, 16, $width - 20, $height - 16, $white);
+            $centered(5, 32, 'TOKO DEMO', $text);
+            $centered(2, 52, 'nota pembelian', $muted);
+            foreach ([90, 115, 140, 165] as $y) {
+                imagefilledrectangle($image, 40, $y, 150, $y + 6, $muted);
+                imagefilledrectangle($image, 170, $y, 200, $y + 6, $muted);
+            }
+            imageline($image, 40, 200, $width - 40, 200, $muted);
+            imagestring($image, 5, 40, 215, 'TOTAL', $text);
+            imagefilledrectangle($image, 150, 218, 200, 228, $text);
+            $centered(3, 270, 'LUNAS', $brown);
+        } else {
+            imagefilledrectangle($image, 0, 200, $width, $height, $soft);    // floor
+            imagefilledrectangle($image, 70, 110, 250, 220, $primary);       // cart
+            imagefilledrectangle($image, 60, 95, 260, 112, $brown);          // roof
+            imagefilledellipse($image, 105, 235, 40, 40, $text);             // wheels
+            imagefilledellipse($image, 215, 235, 40, 40, $text);
+            $centered(5, 150, 'TAHU GO', $text);
+            $centered(5, 30, 'KONDISI OUTLET', $brown);
+            $centered(4, 285, $label, $brown);
+        }
+
+        ob_start();
+        imagepng($image);
+        $png = (string) ob_get_clean();
+
+        return $png;
     }
 }

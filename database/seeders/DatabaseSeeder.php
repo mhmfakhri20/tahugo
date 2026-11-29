@@ -23,6 +23,11 @@ class DatabaseSeeder extends Seeder
 
         if (! app()->isProduction()) {
             $this->call([DevUserSeeder::class, StockSeeder::class, PosPlaceholderSeeder::class, CashEntrySeeder::class]);
+
+            // 14 hari data demo untuk dashboard & laporan (SEED_DEMO_DATA, config/tahugo.php).
+            if (config('tahugo.seed_demo')) {
+                $this->call(DemoSeeder::class);
+            }
         }
     }
 }

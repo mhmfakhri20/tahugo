@@ -14,10 +14,15 @@ test('DemoSeeder builds 14 days of data through the services and the ledger stay
     Storage::fake('local');
     atWib('14:00', '2026-11-18');
 
-    $this->seed([DatabaseSeeder::class, DemoSeeder::class]);
+    // `migrate:fresh --seed` runs the demo too when SEED_DEMO_DATA is on (off by default in tests).
+    config(['tahugo.seed_demo' => true]);
+    $this->seed(DatabaseSeeder::class);
 
     expect(Shift::where('status', 'closed')->count())->toBe(DemoSeeder::DAYS * 2)
-        ->and(Shift::where('status', 'open')->count())->toBe(2)  // today
+        // Today the outlet demo starts at "Absen masuk": no attendance, no shift, no sales yet.
+        ->and(Shift::where('status', 'open')->count())->toBe(0)
+        ->and(Attendance::whereDate('server_time', '2026-11-18')->count())->toBe(0)
+        ->and(Sale::whereDate('created_at', '2026-11-18')->exists())->toBeFalse()
         ->and(Sale::count())->toBeGreaterThan(200)
         ->and(Sale::where('status', 'void')->exists())->toBeTrue()
         ->and(Attendance::count())->toBeGreaterThan(DemoSeeder::DAYS * 4 - 1)
@@ -26,7 +31,15 @@ test('DemoSeeder builds 14 days of data through the services and the ledger stay
         ->and(CashEntry::where('status', 'pending')->exists())->toBeTrue()
         ->and(Purchase::count())->toBeGreaterThan(0)
         ->and(StockRequest::where('status', 'received')->count())->toBeGreaterThan(0)
-        ->and(Sale::min('created_at'))->toStartWith('2026-11-04');
+        ->and(Sale::min('created_at'))->toStartWith('2026-11-04')
+        // Open queues so each role has something to see.
+        ->and(StockRequest::where('status', 'pending')->count())->toBe(2)
+        ->and(StockRequest::where('status', 'approved')->count())->toBe(1)
+        ->and(StockRequest::where('status', 'shipped')->count())->toBe(1);
+
+    // Placeholder photos are real images, not 1×1 pixels.
+    $photo = Attendance::query()->whereNotNull('photo_path')->value('photo_path');
+    expect(getimagesizefromstring(Storage::disk('local')->get($photo))[0])->toBe(320);
 
     $this->artisan('stock:verify')->assertSuccessful();
 
