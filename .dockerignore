@@ -1,0 +1,52 @@
+# VCS & secrets
+.git
+.gitignore
+.gitattributes
+.env
+.env.*
+!.env.example
+auth.json
+
+# Dependencies & build output (dibuat ulang di dalam image)
+node_modules
+vendor
+public/build
+public/hot
+public/storage
+public/fonts-manifest.dev.json
+
+# Runtime storage (struktur folder dipertahankan lewat .gitignore di dalamnya)
+storage/logs/*
+!storage/logs/.gitignore
+storage/framework/cache/*
+!storage/framework/cache/.gitignore
+storage/framework/sessions/*
+!storage/framework/sessions/.gitignore
+storage/framework/views/*
+!storage/framework/views/.gitignore
+storage/framework/testing
+storage/pail
+storage/*.key
+bootstrap/cache/*.php
+
+# Tests & tooling
+tests
+.phpunit.cache
+.phpunit.result.cache
+phpunit.xml
+phpstan.neon
+
+# Editor / AI tooling
+.vscode
+.idea
+.fleet
+.zed
+.claude
+.agents
+.codex
+.cursor
+.junie
+.kiro
+.mcp.json
+Dockerfile
+.dockerignore
