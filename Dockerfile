@@ -3,15 +3,17 @@
 # -----------------------------------------------------------------------------
 # base: PHP 8.4 + Nginx (serversideup) + ekstensi tambahan
 # - pdo_mysql & pdo_pgsql sudah bawaan image; diverifikasi di bawah.
-# - gd wajib untuk phpoffice/phpspreadsheet (maatwebsite/excel).
+# - gd wajib untuk phpoffice/phpspreadsheet (maatwebsite/excel) & gambar demo.
+# - bcmath wajib untuk perhitungan qty desimal (app/Support/Qty.php).
 # -----------------------------------------------------------------------------
 FROM serversideup/php:8.4-fpm-nginx AS base
 
 USER root
-RUN install-php-extensions gd \
+RUN install-php-extensions gd bcmath \
     && php -m | grep -qix 'pdo_mysql' \
     && php -m | grep -qix 'pdo_pgsql' \
-    && php -m | grep -qix 'gd'
+    && php -m | grep -qix 'gd' \
+    && php -m | grep -qix 'bcmath'
 USER www-data
 
 WORKDIR /var/www/html
