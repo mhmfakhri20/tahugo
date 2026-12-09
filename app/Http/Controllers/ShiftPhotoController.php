@@ -17,7 +17,7 @@ class ShiftPhotoController extends Controller
     {
         Gate::authorize('viewPhoto', $shift);
 
-        $disk = Storage::disk(ShiftService::PHOTO_DISK);
+        $disk = Storage::disk(ShiftService::photoDisk());
 
         abort_if($shift->closing_photo_path === null || ! $disk->exists($shift->closing_photo_path), 404);
 

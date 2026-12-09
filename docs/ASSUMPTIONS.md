@@ -179,6 +179,14 @@ Catatan keputusan untuk hal yang tidak diatur PRD (lihat aturan di `CLAUDE.md`).
 | F7a-13 | Seeder dev (`DevUserSeeder`, `StockSeeder`, `PosPlaceholderSeeder`, `CashEntrySeeder`) kini juga punya guard production sendiri, selain di `DatabaseSeeder`; `DemoSeeder` sudah sejak F6. | NFR-4. |
 | F7a-14 | `composer audit` & `npm audit` saat F7a: 0 kerentanan. | NFR-4. |
 
+## F7b — Persiapan deploy (Render)
+
+| # | Asumsi | Alasan |
+|---|---|---|
+| F7b-1 | Foto absen, foto tutup shift, nota pengeluaran, dan nota pembelian disimpan di disk `filesystems.uploads_disk` (env `UPLOADS_DISK`): `local` di laptop & test, `s3` (Cloudflare R2, bucket **privat**) di production. File selalu disajikan lewat controller yang memeriksa Policy (`Storage::disk()->response()`), tidak pernah lewat URL publik bucket. | Filesystem Render tidak permanen; NFR-4/5 (foto hanya untuk yang berhak). |
+| F7b-2 | `FILESYSTEM_DISK` (disk default) tetap `local` di production, sehingga file upload sementara Livewire tetap disimpan di container lalu dipindah ke R2 saat disimpan. Bucket tidak perlu CORS. | Solusi paling sederhana; upload sementara memang boleh hilang. |
+| F7b-3 | Composer dikunci ke `config.platform.php = 8.4.1` karena image Docker memakai PHP 8.4, sedangkan laptop memakai PHP 8.5. | Mencegah `composer update` menarik paket yang butuh PHP 8.5. |
+
 ## Pekerjaan lanjutan
 
 Hal yang sengaja belum dibuat atau masih `[TBD]`, untuk fase berikut / setelah UAT:

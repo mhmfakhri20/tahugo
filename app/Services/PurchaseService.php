@@ -18,7 +18,13 @@ use Illuminate\Support\Facades\Storage;
  */
 class PurchaseService
 {
-    public const RECEIPT_DISK = 'local';
+    /**
+     * Disk for purchase receipts (`filesystems.uploads_disk`: local in dev/tests, s3/R2 in production).
+     */
+    public static function receiptDisk(): string
+    {
+        return config()->string('filesystems.uploads_disk');
+    }
 
     public function __construct(
         private readonly StockService $stock,
@@ -43,7 +49,7 @@ class PurchaseService
         }
 
         $items = Item::query()->whereIn('id', array_column($lines, 'item_id'))->get()->keyBy('id');
-        $path = $receipt?->store('purchases', self::RECEIPT_DISK);
+        $path = $receipt?->store('purchases', self::receiptDisk());
 
         try {
             return DB::transaction(function () use ($warehouse, $data, $lines, $items, $path, $user): Purchase {
@@ -88,7 +94,7 @@ class PurchaseService
             });
         } catch (\Throwable $e) {
             if ($path) {
-                Storage::disk(self::RECEIPT_DISK)->delete($path);
+                Storage::disk(self::receiptDisk())->delete($path);
             }
 
             throw $e;

@@ -25,9 +25,15 @@ use Illuminate\Support\Facades\Storage;
  */
 class CashService
 {
-    public const RECEIPT_DISK = 'local';
-
     public const MAX_AMOUNT = 100_000_000;
+
+    /**
+     * Disk for cash receipts (`filesystems.uploads_disk`: local in dev/tests, s3/R2 in production).
+     */
+    public static function receiptDisk(): string
+    {
+        return config()->string('filesystems.uploads_disk');
+    }
 
     /**
      * CASH-1: an outlet expense in the open shift of the user's outlet, status `pending`.
@@ -65,7 +71,7 @@ class CashService
                 ]);
             });
         } catch (\Throwable $e) {
-            Storage::disk(self::RECEIPT_DISK)->delete($path);
+            Storage::disk(self::receiptDisk())->delete($path);
 
             throw $e;
         }
@@ -101,14 +107,14 @@ class CashService
             });
         } catch (\Throwable $e) {
             if ($path) {
-                Storage::disk(self::RECEIPT_DISK)->delete($path);
+                Storage::disk(self::receiptDisk())->delete($path);
             }
 
             throw $e;
         }
 
         if ($oldPath) {
-            Storage::disk(self::RECEIPT_DISK)->delete($oldPath);
+            Storage::disk(self::receiptDisk())->delete($oldPath);
         }
 
         return $entry->refresh();
@@ -129,7 +135,7 @@ class CashService
         });
 
         if ($path) {
-            Storage::disk(self::RECEIPT_DISK)->delete($path);
+            Storage::disk(self::receiptDisk())->delete($path);
         }
     }
 
@@ -213,7 +219,7 @@ class CashService
             ]);
         } catch (\Throwable $e) {
             if ($path) {
-                Storage::disk(self::RECEIPT_DISK)->delete($path);
+                Storage::disk(self::receiptDisk())->delete($path);
             }
 
             throw $e;
@@ -412,7 +418,7 @@ class CashService
 
     private function storeReceipt(UploadedFile $receipt): string
     {
-        return $receipt->store('cash/'.now()->format('Y/m'), self::RECEIPT_DISK);
+        return $receipt->store('cash/'.now()->format('Y/m'), self::receiptDisk());
     }
 
     /**

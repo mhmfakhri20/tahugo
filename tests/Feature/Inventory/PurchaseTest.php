@@ -76,6 +76,26 @@ test('the receipt photo is served only to owner and warehouse admin', function (
     $this->actingAs($w->staffA)->get(route('purchases.receipt', $purchase))->assertForbidden();
 });
 
+test('receipts are stored on and served from the configured uploads disk', function () {
+    $w = $this->w;
+    config(['filesystems.uploads_disk' => 'uploads']);
+    Storage::fake('uploads');
+
+    Livewire::actingAs($w->admin)
+        ->test('pages::warehouse.purchase-create')
+        ->set('supplier', 'Toko Bumbu')
+        ->set('lines', [['item_id' => $w->saus->id, 'qty' => '10', 'unit_price' => '900']])
+        ->set('receipt', fakeReceipt())
+        ->call('save')
+        ->assertHasNoErrors();
+
+    $purchase = Purchase::sole();
+
+    Storage::disk('uploads')->assertExists($purchase->receipt_photo_path);
+    Storage::disk('local')->assertMissing($purchase->receipt_photo_path);
+    $this->actingAs($w->owner)->get(route('purchases.receipt', $purchase))->assertOk();
+});
+
 test('purchase validation: lines, quantity and file type are checked', function () {
     $w = $this->w;
 

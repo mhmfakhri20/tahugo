@@ -17,6 +17,20 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Uploads Disk
+    |--------------------------------------------------------------------------
+    |
+    | Private disk for attendance selfies, shift closing photos and receipts.
+    | "local" in development/tests, "s3" (Cloudflare R2, private bucket) in
+    | production. Files are always served through authorized controllers.
+    | Keep "default" on "local" so Livewire temporary uploads stay local.
+    |
+    */
+
+    'uploads_disk' => env('UPLOADS_DISK', 'local'),
+
+    /*
+    |--------------------------------------------------------------------------
     | Filesystem Disks
     |--------------------------------------------------------------------------
     |
@@ -56,6 +70,10 @@ return [
             'url' => env('AWS_URL'),
             'endpoint' => env('AWS_ENDPOINT'),
             'use_path_style_endpoint' => env('AWS_USE_PATH_STYLE_ENDPOINT', false),
+            'visibility' => 'private',
+            // Cloudflare R2: only send/validate checksums when an operation requires them.
+            'request_checksum_calculation' => 'when_required',
+            'response_checksum_validation' => 'when_required',
             'throw' => false,
             'report' => false,
         ],

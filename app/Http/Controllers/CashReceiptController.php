@@ -17,7 +17,7 @@ class CashReceiptController extends Controller
     {
         Gate::authorize('viewReceipt', $cashEntry);
 
-        $disk = Storage::disk(CashService::RECEIPT_DISK);
+        $disk = Storage::disk(CashService::receiptDisk());
 
         abort_if($cashEntry->receipt_photo_path === null || ! $disk->exists($cashEntry->receipt_photo_path), 404);
 

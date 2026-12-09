@@ -17,7 +17,7 @@ class PurchaseReceiptController extends Controller
     {
         Gate::authorize('view', $purchase);
 
-        $disk = Storage::disk(PurchaseService::RECEIPT_DISK);
+        $disk = Storage::disk(PurchaseService::receiptDisk());
 
         abort_if($purchase->receipt_photo_path === null || ! $disk->exists($purchase->receipt_photo_path), 404);
 

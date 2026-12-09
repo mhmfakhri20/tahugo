@@ -25,9 +25,15 @@ use Illuminate\Support\Facades\Storage;
  */
 class AttendanceService
 {
-    public const PHOTO_DISK = 'local';
-
     public const PHOTO_RETENTION_DAYS = 90;
+
+    /**
+     * Disk for attendance selfies (`filesystems.uploads_disk`: local in dev/tests, s3/R2 in production).
+     */
+    public static function photoDisk(): string
+    {
+        return config()->string('filesystems.uploads_disk');
+    }
 
     public function clockIn(User $user, UploadedFile $photo, float $lat, float $lng, float $accuracy, ?string $userAgent = null): Attendance
     {
@@ -220,7 +226,7 @@ class AttendanceService
     public function prunePhotos(int $days = self::PHOTO_RETENTION_DAYS): int
     {
         $cutoff = now()->subDays($days);
-        $disk = Storage::disk(self::PHOTO_DISK);
+        $disk = Storage::disk(self::photoDisk());
         $count = 0;
 
         Attendance::query()
@@ -249,7 +255,7 @@ class AttendanceService
         $distance = $this->checkPosition($outlet, $lat, $lng, $accuracy);
 
         $now = now();
-        $path = $photo->store('attendances/'.$now->format('Y/m'), self::PHOTO_DISK);
+        $path = $photo->store('attendances/'.$now->format('Y/m'), self::photoDisk());
 
         try {
             return DB::transaction(function () use ($type, $user, $outlet, $lat, $lng, $accuracy, $userAgent, $distance, $now, $path): Attendance {
@@ -276,7 +282,7 @@ class AttendanceService
                 ]);
             });
         } catch (\Throwable $e) {
-            Storage::disk(self::PHOTO_DISK)->delete($path);
+            Storage::disk(self::photoDisk())->delete($path);
 
             throw $e;
         }

@@ -17,7 +17,7 @@ class AttendancePhotoController extends Controller
     {
         Gate::authorize('viewPhoto', $attendance);
 
-        $disk = Storage::disk(AttendanceService::PHOTO_DISK);
+        $disk = Storage::disk(AttendanceService::photoDisk());
 
         // Pruned after the retention period (NFR-5) → 404.
         abort_if($attendance->photo_path === null || ! $disk->exists($attendance->photo_path), 404);

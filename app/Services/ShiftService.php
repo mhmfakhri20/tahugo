@@ -20,7 +20,13 @@ use Illuminate\Support\Facades\Storage;
  */
 class ShiftService
 {
-    public const PHOTO_DISK = 'local';
+    /**
+     * Disk for shift closing photos (`filesystems.uploads_disk`: local in dev/tests, s3/R2 in production).
+     */
+    public static function photoDisk(): string
+    {
+        return config()->string('filesystems.uploads_disk');
+    }
 
     public function __construct(
         private readonly AttendanceService $attendance,
@@ -108,7 +114,7 @@ class ShiftService
             throw new ShiftException('Uang tunai fisik tidak boleh kurang dari Rp0.');
         }
 
-        $path = $photo->store('shifts/'.now()->format('Y/m'), self::PHOTO_DISK);
+        $path = $photo->store('shifts/'.now()->format('Y/m'), self::photoDisk());
 
         try {
             return DB::transaction(function () use ($shift, $user, $countedCash, $path): Shift {
@@ -139,7 +145,7 @@ class ShiftService
                 return $locked;
             });
         } catch (\Throwable $e) {
-            Storage::disk(self::PHOTO_DISK)->delete($path);
+            Storage::disk(self::photoDisk())->delete($path);
 
             throw $e;
         }
