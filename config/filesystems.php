@@ -21,7 +21,7 @@ return [
     |--------------------------------------------------------------------------
     |
     | Private disk for attendance selfies, shift closing photos and receipts.
-    | "local" in development/tests, "s3" (Cloudflare R2, private bucket) in
+    | "local" in development/tests, "s3" (Supabase Storage via S3, private bucket) in
     | production. Files are always served through authorized controllers.
     | Keep "default" on "local" so Livewire temporary uploads stay local.
     |
@@ -71,7 +71,7 @@ return [
             'endpoint' => env('AWS_ENDPOINT'),
             'use_path_style_endpoint' => env('AWS_USE_PATH_STYLE_ENDPOINT', false),
             'visibility' => 'private',
-            // Cloudflare R2: only send/validate checksums when an operation requires them.
+            // S3-compatible providers: only send/validate checksums when an operation requires them.
             'request_checksum_calculation' => 'when_required',
             'response_checksum_validation' => 'when_required',
             'throw' => false,

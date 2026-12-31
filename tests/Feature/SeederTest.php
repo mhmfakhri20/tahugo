@@ -18,12 +18,14 @@ test('database seeder creates placeholder locations and dev users', function () 
 
     $users = User::with('location')->get()->keyBy('username');
 
-    expect($users->keys()->sort()->values()->all())->toBe(['gudang', 'outlet_bkk', 'outlet_fji', 'owner']);
+    expect($users->keys()->sort()->values()->all())->toBe(['gudang', 'outlet_bkk', 'outlet_bkk2', 'outlet_fji', 'outlet_fji2', 'owner']);
     expect($users['owner']->role)->toBe(Role::Owner);
     expect($users['gudang']->role)->toBe(Role::WarehouseAdmin);
     expect($users['outlet_fji']->role)->toBe(Role::OutletStaff);
     expect($users['outlet_fji']->location->code)->toBe('FJI');
     expect($users['outlet_bkk']->location->code)->toBe('BKK');
+    expect($users['outlet_fji2']->location->code)->toBe('FJI');
+    expect($users['outlet_bkk2']->location->code)->toBe('BKK');
     expect(Hash::check('password', $users['owner']->password))->toBeTrue();
 });
 
@@ -32,7 +34,7 @@ test('database seeder can be run twice without duplicates', function () {
     $this->seed(DatabaseSeeder::class);
 
     expect(Location::count())->toBe(3);
-    expect(User::count())->toBe(4);
+    expect(User::count())->toBe(6);
 });
 
 test('dev users are not seeded in production', function () {

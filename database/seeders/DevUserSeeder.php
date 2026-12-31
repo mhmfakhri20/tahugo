@@ -25,6 +25,9 @@ class DevUserSeeder extends Seeder
             ['username' => 'owner', 'name' => 'Pemilik', 'role' => Role::Owner, 'location_id' => null],
             ['username' => 'outlet_fji', 'name' => 'Penjaga Fajar Indah', 'role' => Role::OutletStaff, 'location_id' => $outlets['FJI']],
             ['username' => 'outlet_bkk', 'name' => 'Penjaga Batas Kota', 'role' => Role::OutletStaff, 'location_id' => $outlets['BKK']],
+            // Second staff per outlet: the demo alternates shifts between the two (D-6).
+            ['username' => 'outlet_fji2', 'name' => 'Penjaga 2 Fajar Indah', 'role' => Role::OutletStaff, 'location_id' => $outlets['FJI']],
+            ['username' => 'outlet_bkk2', 'name' => 'Penjaga 2 Batas Kota', 'role' => Role::OutletStaff, 'location_id' => $outlets['BKK']],
             ['username' => 'gudang', 'name' => 'Admin Gudang', 'role' => Role::WarehouseAdmin, 'location_id' => null],
         ];
 

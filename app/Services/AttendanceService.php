@@ -28,7 +28,7 @@ class AttendanceService
     public const PHOTO_RETENTION_DAYS = 90;
 
     /**
-     * Disk for attendance selfies (`filesystems.uploads_disk`: local in dev/tests, s3/R2 in production).
+     * Disk for attendance selfies (`filesystems.uploads_disk`: local in dev/tests, s3 (Supabase Storage) in production).
      */
     public static function photoDisk(): string
     {

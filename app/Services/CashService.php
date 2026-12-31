@@ -28,7 +28,7 @@ class CashService
     public const MAX_AMOUNT = 100_000_000;
 
     /**
-     * Disk for cash receipts (`filesystems.uploads_disk`: local in dev/tests, s3/R2 in production).
+     * Disk for cash receipts (`filesystems.uploads_disk`: local in dev/tests, s3 (Supabase Storage) in production).
      */
     public static function receiptDisk(): string
     {

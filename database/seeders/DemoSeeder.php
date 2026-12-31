@@ -3,6 +3,7 @@
 namespace Database\Seeders;
 
 use App\Enums\PaymentMethod;
+use App\Enums\ProductType;
 use App\Enums\SalesChannel;
 use App\Exceptions\InsufficientStockException;
 use App\Models\CashEntry;
@@ -51,12 +52,73 @@ class DemoSeeder extends Seeder
     /** Restock when an outlet falls below this share of the target. */
     private const RESTOCK_RATIO = 0.35;
 
+    /** Average sales per day before the weekday / outlet / trend factors. */
+    private const BASE_SALES_PER_DAY = 22;
+
+    /** Busier on weekends, quieter at the start of the week (Carbon dayOfWeek: 0 = Sunday). */
+    private const WEEKDAY_FACTOR = [0 => 1.3, 1 => 0.8, 2 => 0.85, 3 => 0.9, 4 => 0.95, 5 => 1.1, 6 => 1.35];
+
+    /** Fajar Indah is the stronger outlet, so "Kinerja outlet" shows a clear difference. */
+    private const OUTLET_FACTOR = ['FJI' => 1.25, 'BKK' => 0.85];
+
+    /** Daily growth over the demo period, so trends point upward. */
+    private const DAILY_GROWTH = 0.015;
+
+    /** Rush hours: [from hour, to hour, weight %]. */
+    private const SALE_WINDOWS = [[9, 11, 15], [11, 14, 35], [14, 16, 15], [16, 19, 30], [19, 21, 5]];
+
+    /** Channel mix per outlet (weights): Batas Kota sells more through delivery platforms. */
+    private const CHANNEL_MIX = [
+        'FJI' => ['offline' => 65, 'gofood' => 15, 'grabfood' => 13, 'shopeefood' => 7],
+        'BKK' => ['offline' => 45, 'gofood' => 25, 'grabfood' => 20, 'shopeefood' => 10],
+    ];
+
+    /** Share (%) of offline sales paid with QRIS. */
+    private const QRIS_SHARE = ['FJI' => 30, 'BKK' => 20];
+
+    /** Product mix (weights): packages sell better on weekends. */
+    private const PRODUCT_MIX = [
+        'weekday' => ['Tahu Go Reguler' => 50, 'Paket isi 5' => 30, 'Paket isi 10' => 20],
+        'weekend' => ['Tahu Go Reguler' => 35, 'Paket isi 5' => 35, 'Paket isi 10' => 30],
+    ];
+
+    /** Each outlet is closed one day in the period (days ago; not today or yesterday). */
+    private const DAY_OFF = ['FJI' => 9, 'BKK' => 5];
+
+    /** Counted cash − expected cash at closing; mostly exact. */
+    private const CASH_DIFFERENCES = [0, 0, 0, 0, 0, 0, -2_000, -5_000, 1_000, 2_000, -10_000, -15_000, -25_000];
+
+    private const VOID_REASONS = ['Salah input produk (demo)', 'Pelanggan batal (demo)', 'Salah pilih kanal (demo)'];
+
+    /** category => [descriptions, min amount, max amount] */
     private const EXPENSES = [
-        'Bahan dadakan' => ['Beli cabai rawit (demo)', 'Beli bawang goreng (demo)', 'Beli tisu (demo)'],
-        'Gas/LPG' => ['Isi ulang LPG 3 kg (demo)'],
-        'Kebersihan' => ['Sabun cuci piring (demo)', 'Kantong sampah (demo)'],
-        'Parkir/retribusi' => ['Retribusi pasar (demo)'],
-        'Transport' => ['Ongkos ojek ambil bahan (demo)'],
+        'Bahan dadakan' => [['Beli cabai rawit (demo)', 'Beli bawang goreng (demo)', 'Beli daun jeruk (demo)', 'Beli tisu (demo)'], 8_000, 40_000],
+        'Gas/LPG' => [['Isi ulang LPG 3 kg (demo)'], 22_000, 25_000],
+        'Kebersihan' => [['Sabun cuci piring (demo)', 'Kantong sampah (demo)', 'Lap & spons (demo)'], 5_000, 20_000],
+        'Parkir/retribusi' => [['Retribusi pasar (demo)', 'Parkir motor (demo)'], 2_000, 5_000],
+        'Transport' => [['Ongkos ojek ambil bahan (demo)', 'Bensin motor antar pesanan (demo)'], 10_000, 20_000],
+    ];
+
+    private const REJECT_REASONS = [
+        'Nota tidak sesuai nominal (demo)',
+        'Foto nota buram, tidak terbaca (demo)',
+        'Bukan kebutuhan outlet (demo)',
+    ];
+
+    /** item => [min qty, max qty, reason] */
+    private const WASTE = [
+        'Tahu mentah' => [2, 6, 'Tahu basi (demo)'],
+        'Saus' => [1, 2, 'Saus bocor (demo)'],
+        'Kemasan kecil' => [1, 3, 'Kemasan sobek (demo)'],
+        'Plastik' => [2, 5, 'Plastik rusak (demo)'],
+    ];
+
+    /** Warehouse supplier per item category. */
+    private const SUPPLIERS = [
+        'tahu' => 'Pabrik Tahu Pak Darto (demo)',
+        'bumbu' => 'Toko Bumbu Sari Rasa (demo)',
+        'packaging' => 'Grosir Kemasan Jaya (demo)',
+        'lainnya' => 'Agen Minyak Barokah (demo)',
     ];
 
     private User $owner;
@@ -97,6 +159,7 @@ class DemoSeeder extends Seeder
         try {
             $this->prepare();
             $this->simulate($realNow);
+            $this->businessExpenses($realNow);
             $this->verifyExpenses($realNow);
             $this->openQueues($realNow);
         } finally {
@@ -124,7 +187,7 @@ class DemoSeeder extends Seeder
         // Placeholder coordinates / hours / target ONLY where still empty ([TBD] §15-2, §15-9).
         $placeholder = [
             'FJI' => ['latitude' => -7.5560000, 'longitude' => 110.8310000, 'monthly_target' => 15_000_000],
-            'BKK' => ['latitude' => -7.5980000, 'longitude' => 110.9520000, 'monthly_target' => null],
+            'BKK' => ['latitude' => -7.5980000, 'longitude' => 110.9520000, 'monthly_target' => 10_000_000],
         ];
 
         foreach (Location::query()->outlets()->active()->get() as $outlet) {
@@ -144,17 +207,23 @@ class DemoSeeder extends Seeder
         $outlets = Location::query()->outlets()->active()->orderBy('id')->get()
             ->map(fn (Location $outlet) => [
                 'outlet' => $outlet->fresh(),
-                'staff' => User::query()->active()->where('location_id', $outlet->id)->orderBy('id')->first(),
+                'staff' => User::query()->active()->with('location')->where('location_id', $outlet->id)->orderBy('id')->get(),
             ])
-            ->filter(fn (array $row) => $row['staff'] !== null)
+            ->filter(fn (array $row) => $row['staff']->isNotEmpty())
             ->values();
 
         for ($daysAgo = self::DAYS; $daysAgo >= 0; $daysAgo--) {
             $day = $realNow->startOfDay()->subDays($daysAgo);
+
             foreach ($outlets as $row) {
-                $daysAgo === 0
-                    ? $this->prepareToday($row['outlet'], $row['staff'], $realNow)
-                    : $this->simulateDay($row['outlet'], $row['staff'], $day);
+                // Staff take turns day by day; today it is the first one (e.g. outlet_fji).
+                $staff = $row['staff'][$daysAgo % $row['staff']->count()];
+
+                if ($daysAgo === 0) {
+                    $this->prepareToday($row['outlet'], $staff, $realNow);
+                } elseif ((self::DAY_OFF[$row['outlet']->code] ?? null) !== $daysAgo) {
+                    $this->simulateDay($row['outlet'], $staff, $day, self::DAYS - $daysAgo);
+                }
             }
         }
     }
@@ -168,13 +237,21 @@ class DemoSeeder extends Seeder
         $this->restockIfLow($outlet, $staff, max($realNow->startOfDay(), $realNow->subHour()), force: true);
     }
 
-    private function simulateDay(Location $outlet, User $staff, CarbonImmutable $day): void
+    /**
+     * One business day: varying crowd (weekday × outlet × growth), rush hours, late arrivals,
+     * early leaves, expenses, waste and a closing with a cash difference.
+     */
+    private function simulateDay(Location $outlet, User $staff, CarbonImmutable $day, int $dayIndex): void
     {
         $attendance = app(AttendanceService::class);
         $shifts = app(ShiftService::class);
         $cash = app(CashService::class);
+        $isWeekend = $day->isWeekend();
 
-        $clockIn = $day->setTime(7, 45)->addMinutes(mt_rand(0, 25));
+        // ~20% late (after the 08:00 standard opening; at least once per outlet), otherwise just before opening.
+        $clockIn = mt_rand(1, 100) <= 20 || $dayIndex === 2
+            ? $day->setTime(8, 5)->addMinutes(mt_rand(0, 30))
+            : $day->setTime(7, 40)->addMinutes(mt_rand(0, 18));
         $this->at($clockIn);
         $attendance->clockIn($staff, $this->photo('selfie', $staff->initials()), (float) $outlet->latitude, (float) $outlet->longitude, mt_rand(5, 25));
 
@@ -183,34 +260,38 @@ class DemoSeeder extends Seeder
         $this->at($clockIn->addMinutes(8));
         $shift = $shifts->open($staff, 100_000);
 
-        // Sales spread over the day.
-        $count = mt_rand(15, 35);
-        $times = collect(range(1, $count))
-            ->map(fn () => $day->setTime(9, 0)->addMinutes(mt_rand(0, 11 * 60 + 30)))
+        // ~10% leave early (before the 21:00 standard closing); at least once per outlet.
+        $close = mt_rand(1, 100) <= 10 || $dayIndex === 4
+            ? $day->setTime(20, 10)->addMinutes(mt_rand(0, 30))
+            : $day->setTime(21, 0)->addMinutes(mt_rand(0, 25));
+
+        $times = collect(range(1, $this->dailySalesCount($outlet, $day, $dayIndex)))
+            ->map(fn () => $this->saleTime($day))
+            ->filter(fn (CarbonImmutable $time) => $time->lessThan($close->subMinutes(10)))
             ->sort()
             ->values();
 
         foreach ($times as $time) {
             $this->at($time);
-            $sale = $this->sell($outlet, $staff, $time);
+            $sale = $this->sell($outlet, $staff, $time, $isWeekend);
 
             if ($sale && mt_rand(1, 100) <= 3) {
                 $this->at($time->addMinutes(2));
-                app(SaleService::class)->void($sale, $staff, 'Salah input produk (demo)');
+                app(SaleService::class)->void($sale, $staff, self::VOID_REASONS[array_rand(self::VOID_REASONS)]);
             }
         }
 
-        // Expenses & other income.
+        // Expenses (a bit more on weekends) & occasional other income.
         $categories = ExpenseCategory::query()->pluck('id', 'name');
 
-        foreach (range(1, mt_rand(0, 3)) as $i) {
-            $time = $day->setTime(10, 0)->addMinutes(mt_rand(0, 9 * 60));
+        foreach (range(1, mt_rand(0, $isWeekend ? 4 : 3)) as $i) {
             $name = array_rand(self::EXPENSES);
-            $this->at($time);
+            [$descriptions, $min, $max] = self::EXPENSES[$name];
+            $this->at($day->setTime(10, 0)->addMinutes(mt_rand(0, 9 * 60)));
             $cash->recordExpense($staff, [
                 'category_id' => $categories->get($name) ?? $categories->first(),
-                'amount' => mt_rand(1, 12) * 5_000,
-                'description' => self::EXPENSES[$name][array_rand(self::EXPENSES[$name])],
+                'amount' => (int) round(mt_rand($min, $max) / 500) * 500,
+                'description' => $descriptions[array_rand($descriptions)],
                 'fund_source' => mt_rand(1, 100) <= 80 ? 'outlet_cash' : 'personal',
             ], $this->photo('receipt', 'NOTA'));
         }
@@ -220,38 +301,94 @@ class DemoSeeder extends Seeder
             $cash->recordIncome($staff, 50_000, 'Tambahan uang kembalian dari pemilik (demo)');
         }
 
-        if (mt_rand(1, 5) === 1) {
-            $tahu = $this->items->get('Tahu mentah');
-            $this->at($day->setTime(20, 40));
+        // Waste on about a third of the days, before closing.
+        if (mt_rand(1, 3) === 1) {
+            $name = array_rand(self::WASTE);
+            [$min, $max, $reason] = self::WASTE[$name];
+            $item = $this->items->get($name);
+            $qty = mt_rand($min, $max);
+            $this->at($close->subMinutes(20));
 
-            if ($tahu && Qty::cmp(app(StockService::class)->balance($outlet, $tahu), 5) >= 0) {
-                app(StockAdjustmentService::class)->waste($outlet, $tahu, mt_rand(2, 5), 'Tahu basi (demo)', $staff);
+            if ($item && Qty::cmp(app(StockService::class)->balance($outlet, $item), $qty) >= 0) {
+                app(StockAdjustmentService::class)->waste($outlet, $item, $qty, $reason, $staff);
             }
         }
 
-        // Close: counted cash = expected ± small difference.
-        $close = $day->setTime(21, 0)->addMinutes(mt_rand(0, 25));
+        // Close: counted cash = expected ± a difference.
         $this->at($close);
         $expected = $shifts->expectedCash($shift->fresh());
-        $difference = [0, 0, 0, 0, -2_000, -5_000, 1_000, -10_000][mt_rand(0, 7)];
+        $difference = self::CASH_DIFFERENCES[array_rand(self::CASH_DIFFERENCES)];
         $shifts->close($shift->fresh(), $staff, max(0, $expected + $difference), $this->photo('outlet', $outlet->code));
 
         $this->at($close->addMinutes(4));
         $attendance->clockOut($staff, $this->photo('selfie', $staff->initials()), (float) $outlet->latitude, (float) $outlet->longitude, mt_rand(5, 25));
     }
 
-    private function sell(Location $outlet, User $staff, CarbonImmutable $time, bool $retry = true): ?Sale
+    /**
+     * Number of sales: base × weekday factor × outlet factor × growth × noise (±15%).
+     */
+    private function dailySalesCount(Location $outlet, CarbonImmutable $day, int $dayIndex): int
     {
-        $roll = mt_rand(1, 100);
-        $channel = match (true) {
-            $roll <= 60 => SalesChannel::Offline,
-            $roll <= 75 => SalesChannel::Gofood,
-            $roll <= 90 => SalesChannel::Grabfood,
-            default => SalesChannel::Shopeefood,
-        };
+        $count = self::BASE_SALES_PER_DAY
+            * self::WEEKDAY_FACTOR[$day->dayOfWeek]
+            * (self::OUTLET_FACTOR[$outlet->code] ?? 1.0)
+            * (1 + self::DAILY_GROWTH * $dayIndex)
+            * (mt_rand(85, 115) / 100);
 
-        $lines = $this->products->shuffle()->take(mt_rand(1, 2))
-            ->map(fn (Product $p) => ['product_id' => $p->id, 'qty' => mt_rand(1, 3), 'price' => $p->priceFor($channel) ?? 0])
+        return max(8, (int) round($count));
+    }
+
+    /**
+     * A sale moment inside one of the weighted rush-hour windows.
+     */
+    private function saleTime(CarbonImmutable $day): CarbonImmutable
+    {
+        $windows = collect(self::SALE_WINDOWS)->mapWithKeys(fn (array $window, int $index) => [$index => $window[2]])->all();
+        [$from, $to] = self::SALE_WINDOWS[(int) $this->pick($windows)];
+
+        return $day->setTime($from, 0)->addMinutes(mt_rand(0, ($to - $from) * 60 - 1));
+    }
+
+    /**
+     * Weighted random choice.
+     *
+     * @param  array<int|string, int>  $weights
+     */
+    private function pick(array $weights): int|string
+    {
+        $roll = mt_rand(1, array_sum($weights));
+
+        foreach ($weights as $key => $weight) {
+            $roll -= $weight;
+
+            if ($roll <= 0) {
+                return $key;
+            }
+        }
+
+        return array_key_last($weights);
+    }
+
+    private function sell(Location $outlet, User $staff, CarbonImmutable $time, bool $isWeekend = false, bool $retry = true): ?Sale
+    {
+        $channel = SalesChannel::from((string) $this->pick(self::CHANNEL_MIX[$outlet->code] ?? self::CHANNEL_MIX['FJI']));
+
+        // 1 product most of the time, sometimes 2 different ones.
+        $mix = self::PRODUCT_MIX[$isWeekend ? 'weekend' : 'weekday'];
+        $weights = $this->products->mapWithKeys(fn (Product $p) => [$p->id => $mix[$p->name] ?? 20])->all();
+        $productIds = collect([$this->pick($weights)]);
+
+        if (mt_rand(1, 100) <= 25 && count($weights) > 1) {
+            $productIds->push($this->pick(array_diff_key($weights, [$productIds->first() => 0])));
+        }
+
+        $lines = $productIds
+            ->map(fn (int|string $id) => $this->products->firstWhere('id', $id))
+            ->map(fn (Product $p) => [
+                'product_id' => $p->id,
+                'qty' => $p->type === ProductType::Single ? mt_rand(2, 6) : mt_rand(1, 2),
+                'price' => $p->priceFor($channel) ?? 0,
+            ])
             ->filter(fn (array $line) => $line['price'] > 0)
             ->values();
 
@@ -260,7 +397,8 @@ class DemoSeeder extends Seeder
         }
 
         $total = $lines->sum(fn (array $line) => $line['price'] * $line['qty']);
-        $method = $channel === SalesChannel::Offline ? (mt_rand(1, 100) <= 75 ? PaymentMethod::Cash : PaymentMethod::Qris) : null;
+        $qrisShare = self::QRIS_SHARE[$outlet->code] ?? 25;
+        $method = $channel === SalesChannel::Offline ? (mt_rand(1, 100) <= $qrisShare ? PaymentMethod::Qris : PaymentMethod::Cash) : null;
         $cash = $method === PaymentMethod::Cash ? (mt_rand(0, 1) ? $total : (int) ceil($total / 10_000) * 10_000) : null;
 
         try {
@@ -280,7 +418,7 @@ class DemoSeeder extends Seeder
             $this->restockIfLow($outlet, $staff, $time, force: true);
             $this->at($time->addMinute());
 
-            return $this->sell($outlet, $staff, $time->addMinute(), retry: false);
+            return $this->sell($outlet, $staff, $time->addMinute(), $isWeekend, retry: false);
         }
     }
 
@@ -346,33 +484,88 @@ class DemoSeeder extends Seeder
     private function purchaseIfNeeded(array $quantities, CarbonImmutable $time): void
     {
         $balances = app(StockService::class)->balancesFor($this->warehouse);
-        $lines = [];
+        $bySupplier = [];
 
         foreach ($quantities as $itemId => $qty) {
             $missing = $qty - (float) ($balances[$itemId] ?? 0);
 
             if ($missing > 0) {
                 $item = $this->items->firstWhere('id', $itemId);
-                $lines[] = [
+                $supplier = self::SUPPLIERS[$item->category->value] ?? 'Pemasok langganan (demo)';
+                $bySupplier[$supplier][] = [
                     'item_id' => $itemId,
                     'qty' => (int) ceil($missing * 3),
-                    'unit_price' => $item->last_purchase_price ?: $this->placeholderPrice($item->name),
+                    'unit_price' => $this->fluctuatingPrice($item->name),
                 ];
             }
         }
 
-        if ($lines === []) {
-            return;
+        // One purchase per supplier, most with a receipt photo.
+        foreach ($bySupplier as $supplier => $lines) {
+            $this->at($time);
+            app(PurchaseService::class)->record(
+                $this->warehouse,
+                ['supplier' => $supplier, 'purchase_date' => $time->toDateString()],
+                $lines,
+                mt_rand(1, 100) <= 70 ? $this->photo('receipt', 'NOTA') : null,
+                $this->admin,
+            );
+        }
+    }
+
+    /**
+     * Placeholder purchase price ±8%, rounded (Rp5 below Rp1.000, Rp100 above).
+     */
+    private function fluctuatingPrice(string $name): int
+    {
+        $price = $this->placeholderPrice($name) * mt_rand(92, 108) / 100;
+        $step = $price < 1_000 ? 5 : 100;
+
+        return max($step, (int) round($price / $step) * $step);
+    }
+
+    /**
+     * CASH-6: owner-level expenses inside the period (rent, electricity, internet, weekly wages),
+     * so the profit & loss report is complete.
+     */
+    private function businessExpenses(CarbonImmutable $realNow): void
+    {
+        $cash = app(CashService::class);
+        $categories = ExpenseCategory::query()->pluck('id', 'name');
+        $start = $realNow->startOfDay()->subDays(self::DAYS);
+
+        foreach (Location::query()->outlets()->active()->orderBy('id')->get() as $index => $outlet) {
+            $staffCount = max(1, User::query()->active()->where('location_id', $outlet->id)->count());
+
+            $this->at($start->setTime(9, 0)->addMinutes($index * 5));
+            $cash->recordBusinessExpense($this->owner, [
+                'location_id' => $outlet->id,
+                'amount' => $index === 0 ? 1_500_000 : 1_000_000,
+                'description' => 'Sewa tempat bulan ini (demo)',
+            ], $this->photo('receipt', 'NOTA'));
+
+            $this->at($start->addDays(3)->setTime(10, 0)->addMinutes($index * 5));
+            $cash->recordBusinessExpense($this->owner, [
+                'location_id' => $outlet->id,
+                'category_id' => $categories->get('Listrik'),
+                'amount' => mt_rand(180, 260) * 1_000,
+                'description' => 'Token listrik outlet (demo)',
+            ]);
+
+            $this->at($start->addDays(7)->setTime(19, 0)->addMinutes($index * 5));
+            $cash->recordBusinessExpense($this->owner, [
+                'location_id' => $outlet->id,
+                'amount' => $staffCount * 350_000,
+                'description' => 'Gaji mingguan penjaga (demo)',
+            ]);
         }
 
-        $this->at($time);
-        app(PurchaseService::class)->record(
-            $this->warehouse,
-            ['supplier' => 'Pemasok langganan (demo)', 'purchase_date' => $time->toDateString()],
-            $lines,
-            null,
-            $this->admin,
-        );
+        $this->at($start->addDays(5)->setTime(11, 0));
+        $cash->recordBusinessExpense($this->owner, [
+            'category_id' => $categories->get('Lain-lain'),
+            'amount' => 150_000,
+            'description' => 'Paket internet & pulsa (demo)',
+        ]);
     }
 
     /**
@@ -393,7 +586,7 @@ class DemoSeeder extends Seeder
 
                 mt_rand(1, 100) <= 85
                     ? $cash->approve($entry, $this->owner)
-                    : $cash->reject($entry, $this->owner, 'Nota tidak sesuai nominal (demo)');
+                    : $cash->reject($entry, $this->owner, self::REJECT_REASONS[array_rand(self::REJECT_REASONS)]);
             });
     }
 

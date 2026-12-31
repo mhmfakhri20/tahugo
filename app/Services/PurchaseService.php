@@ -19,7 +19,7 @@ use Illuminate\Support\Facades\Storage;
 class PurchaseService
 {
     /**
-     * Disk for purchase receipts (`filesystems.uploads_disk`: local in dev/tests, s3/R2 in production).
+     * Disk for purchase receipts (`filesystems.uploads_disk`: local in dev/tests, s3 (Supabase Storage) in production).
      */
     public static function receiptDisk(): string
     {
